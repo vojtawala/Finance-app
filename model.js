@@ -68,6 +68,8 @@ export function validate(s) {
     Array.isArray(p.versions) && p.versions.length && p.versions.every(v => month(v.from) && int(v.amount) && v.amount > 0 && acc.has(v.accountId) && cats.get(v.categoryId) === type);
   if (!s.incomes.every(p => plan(p, 'income') && persons.has(p.personId))) fail();
   if (!s.recurring.every(p => plan(p, 'expense') && ['pay', 'limit'].includes(p.mode))) fail();
+  if (!s.goals.every(g => id(g.id) && str(g.name) && int(g.target) && g.target > 0 && (g.deadline === '' || month(g.deadline)) && acc.has(g.accountId) &&
+    Array.isArray(g.moves) && g.moves.every(v => int(v.amount) && /^\d{4}-\d{2}-\d{2}$/.test(v.date) && (v.txId === undefined || id(v.txId))))) fail();
   for (const t of s.transactions) {
     if (t.planId !== undefined && !(id(t.planId) && month(t.planMonth))) fail();
     if (t.personId !== undefined && !persons.has(t.personId)) fail();
@@ -108,4 +110,21 @@ export function budget(state, m) {
     left: sum(items, i => Math.max(0, i.left)), over: sum(items, i => Math.max(0, -i.left)),
     expected: sum(incomes, i => i.done ? i.got : i.amount)
   };
+}
+
+export const goalSaved = (g, month) => Math.max(0, g.moves.filter(v => !month || v.date.slice(0, 7) <= month).reduce((s, v) => s + v.amount, 0));
+export const reserved = (state, month) => state.goals.reduce((s, g) => s + goalSaved(g, month), 0);
+export function monthly(g) {
+  const rest = g.target - goalSaved(g), now = today().slice(0, 7);
+  if (rest <= 0 || !g.deadline || g.deadline < now) return null;
+  return Math.ceil(rest / (monthDiff(now, g.deadline) + 1) / 100) * 100;
+}
+// Po úpravě nebo smazání převodu srovná částky přiřazené k cílům.
+export function syncMoves(state, txId) {
+  const t = state.transactions.find(x => x.id === txId);
+  for (const g of state.goals) g.moves = g.moves.flatMap(v => {
+    if (v.txId !== txId) return [v];
+    if (!t || t.type !== 'transfer' || (v.amount > 0 ? t.toId : t.accountId) !== v.accountId) return [];
+    return [{ ...v, amount: Math.sign(v.amount) * t.amount, date: t.date }];
+  });
 }

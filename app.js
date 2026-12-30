@@ -2,6 +2,7 @@ import * as M from './model.js';
 import * as store from './store.js';
 
 let state, tab = 'home', shownTotal = 0, budgetMonth = M.today().slice(0, 7);
+let period = 'month', statMonth = M.today().slice(0, 7);
 const filter = { month: M.today().slice(0, 7), account: '', category: '', q: '' };
 const $ = s => document.querySelector(s);
 const view = $('#view'), sheet = $('#sheet');
@@ -70,7 +71,57 @@ function incomeItem(i, m) {
     <span class="num">${money(i.done ? i.got : i.amount)}</span>${!i.done && m <= M.today().slice(0, 7) ? `<button class="pill" data-got="${p.id}">Přišlo</button>` : ''}</div>`;
 }
 
+const shortMonth = m => `${Number(m.slice(5))}/${m.slice(2, 4)}`;
+function columns(months, series) {
+  const max = Math.max(1, ...months.flatMap(m => series.map(s => s.value(m))));
+  return `<div class="chart">${months.map(m => `<div class="col"><div class="cols">${series.map(s => `<i class="${s.cls}" style="height:${s.value(m) / max * 100}%" title="${money(s.value(m))}"></i>`).join('')}</div>${shortMonth(m)}</div>`).join('')}</div>`;
+}
+const categoryRows = cats => cats.map(c => `<button class="row" data-category="${c.id}"><span class="ico" style="background:${c.color}22">${esc(c.icon)}</span><span class="grow">${esc(c.name)}<span class="bar"><i style="width:${c.sum / cats[0].sum * 100}%;background:${c.color}"></i></span></span><span class="num">${money(c.sum)}</span></button>`).join('');
+
+function goalCard(g) {
+  const have = M.goalSaved(g), rest = g.target - have, pct = Math.floor(have / g.target * 100), per = M.monthly(g);
+  const hint = rest <= 0 ? '<span class="good">🎉 Cíl splněn!</span>'
+    : per ? `Odkládej <b>${money(per)}</b> měsíčně do ${monthName(g.deadline)}.`
+    : g.deadline ? '<span class="bad">Termín už uplynul.</span>' : 'Bez termínu.';
+  return `<div class="card"><div class="line"><button class="grow" data-goal="${g.id}"><b>${esc(g.name)}</b><br><span class="muted">${esc(acc(g.accountId).name)} · upravit</span></button><span class="num">${pct} %</span></div>
+    <span class="bar" style="height:12px"><i style="width:${Math.min(100, pct)}%;background:${rest <= 0 ? 'var(--good)' : 'var(--accent)'}"></i></span>
+    <p>${money(have)} <span class="muted">z ${money(g.target)} · chybí ${money(Math.max(0, rest))}</span></p><p class="muted">${hint}</p>
+    <div class="split"><button class="btn" data-add="${g.id}">Přidat</button><button class="btn ghost" data-take="${g.id}">Vybrat</button></div></div>`;
+}
+
 const views = {
+  goals() {
+    const held = M.reserved(state);
+    const short = state.accounts.filter(a => state.goals.filter(g => g.accountId === a.id).reduce((s, g) => s + M.goalSaved(g), 0) > Math.max(0, M.balance(state, a.id)));
+    return `<h1>Spořicí cíle</h1><div class="card hero"><div>Odloženo na cíle</div><div class="big">${money(held)}</div><div>volné peníze ${money(M.total(state) - held)}</div></div>
+    ${short.map(a => `<div class="card warn">Na účtu ${esc(a.name)} je méně peněz, než máš přiřazeno k cílům.</div>`).join('')}
+    ${state.goals.map(goalCard).join('') || '<p class="muted">Zatím žádný cíl. Třeba dovolená nebo nové auto?</p>'}
+    <button class="btn" data-act="goal">Nový cíl</button>`;
+  },
+  stats() {
+    const now = M.today().slice(0, 7);
+    const first = [now, ...state.transactions.map(t => t.date.slice(0, 7)), ...state.goals.flatMap(g => g.moves.map(v => v.date.slice(0, 7)))].sort()[0];
+    const prefix = period === 'month' ? statMonth : period === 'year' ? statMonth.slice(0, 4) : '';
+    const list = state.transactions.filter(t => t.date.startsWith(prefix));
+    const range = (a, b) => Array.from({ length: Math.max(0, M.monthDiff(a, b) + 1) }, (_, i) => M.addMonths(a, i));
+    const months = period === 'month' ? range(M.addMonths(statMonth, -5), statMonth)
+      : period === 'year' ? range(`${prefix}-01`, `${prefix}-12`) : range(first, now);
+    const of = (m, type) => M.sumType(state.transactions.filter(t => t.date.startsWith(m)), type);
+    const inc = M.sumType(list, 'income'), out = M.sumType(list, 'expense'), cats = M.byCategory(state, list);
+    const table = months.filter(m => m >= first && m <= now).reverse().map(m => {
+      const prev = M.addMonths(m, -1), diff = of(m, 'expense') - of(prev, 'expense');
+      return `<tr><td>${shortMonth(m)}</td><td>${money(of(m, 'income'))}</td><td>${money(of(m, 'expense'))}</td><td class="${prev < first ? '' : diff > 0 ? 'bad' : 'good'}">${prev < first ? '–' : (diff > 0 ? '+' : '') + money(diff)}</td></tr>`;
+    }).join('');
+    const title = period === 'month' ? monthName(statMonth) : period === 'year' ? `rok ${prefix}` : 'celá historie';
+    return `<h1>Statistiky</h1><div class="seg">${[['month', 'Měsíc'], ['year', 'Rok'], ['all', 'Vše']].map(([k, n]) => `<button data-period="${k}" class="${period === k ? 'on' : ''}">${n}</button>`).join('')}</div>
+    <div class="months">${period === 'all' ? '<span></span>' : '<button data-step="-1" aria-label="Zpět v čase">‹</button>'}<span>${title}</span>${period === 'all' ? '<span></span>' : '<button data-step="1" aria-label="Vpřed v čase">›</button>'}</div>
+    <div class="split"><div class="card"><div class="muted">Příjmy</div><div class="num good">${money(inc)}</div></div><div class="card"><div class="muted">Výdaje</div><div class="num bad">${money(out)}</div></div></div>
+    <div class="card row"><span class="grow">Rozdíl</span><span class="num ${inc < out ? 'bad' : 'good'}">${money(inc - out)}</span></div>
+    <h2>Příjmy a výdaje</h2><div class="card">${columns(months, [{ cls: 'in', value: m => of(m, 'income') }, { cls: 'out', value: m => of(m, 'expense') }])}<p class="muted">zelená příjmy · červená výdaje</p></div>
+    <h2>Kategorie</h2><div class="card">${cats.length ? donut(cats) + categoryRows(cats) : '<p class="muted">V tomto období nejsou výdaje.</p>'}</div>
+    <h2>Vývoj úspor na cílech</h2><div class="card">${columns(months, [{ cls: 'save', value: m => m <= now ? M.reserved(state, m) : 0 }])}<p class="muted">teď ${money(M.reserved(state))}</p></div>
+    <h2>Porovnání měsíců</h2><div class="card">${table ? `<table><tr><th>Měsíc</th><th>Příjmy</th><th>Výdaje</th><th>Změna výdajů</th></tr>${table}</table>` : '<p class="muted">Zatím bez dat.</p>'}</div>`;
+  },
   budget() {
     const m = budgetMonth, b = M.budget(state, m), next = M.addMonths(m, 1);
     const list = state.transactions.filter(t => t.date.startsWith(m));
@@ -95,20 +146,20 @@ const views = {
     const cats = M.byCategory(state, list), last = state.meta.lastBackup;
     const overdue = state.transactions.length && (!last || Date.now() - last > 30 * 864e5);
     const b = M.budget(state, m);
-    return `<h1>Přehled</h1>
-    <div class="card hero"><div>Všechny peníze</div><div class="big" id="total">${money(shownTotal)}</div></div>
+    return `<div class="top"><h1>Přehled</h1><button data-tab="settings" aria-label="Nastavení">⚙</button></div>
+    <div class="card hero"><div>Všechny peníze</div><div class="big" id="total">${money(shownTotal)}</div>${state.goals.length ? `<div>volné ${money(M.total(state) - M.reserved(state))} · na cílech ${money(M.reserved(state))}</div>` : ''}</div>
     ${overdue ? `<div class="card warn">${last ? 'Poslední záloha je starší než 30 dní.' : 'Data ještě nemáš zálohovaná.'}<button class="btn" data-act="backup">Zálohovat teď</button></div>` : ''}
     <div class="muted">${monthName(m)}</div>
     <div class="split"><div class="card"><div class="muted">Příjmy</div><div class="num good">${money(M.sumType(list, 'income'))}</div></div>
     <div class="card"><div class="muted">Výdaje</div><div class="num bad">${money(M.sumType(list, 'expense'))}</div></div></div>
     ${b.items.length ? `<button class="card row" data-tab="budget"><span class="grow">Zbývá z rozpočtu${b.over ? `<br><span class="bad">překročeno o ${money(b.over)}</span>` : ''}</span><span class="num">${money(b.left)}</span></button>` : ''}
     <h2>Účty</h2><div class="card">${accountRows()}</div>
-    <h2>Výdaje podle kategorií</h2><div class="card">${cats.length ? donut(cats) + cats.map(c => `<button class="row" data-category="${c.id}"><span class="ico" style="background:${c.color}22">${esc(c.icon)}</span><span class="grow">${esc(c.name)}<span class="bar"><i style="display:block;width:${c.sum / cats[0].sum * 100}%;background:${c.color}"></i></span></span><span class="num">${money(c.sum)}</span></button>`).join('') : '<p class="muted">Tento měsíc zatím žádné výdaje. Přidej první tlačítkem +.</p>'}</div>`;
+    <h2>Výdaje podle kategorií</h2><div class="card">${cats.length ? donut(cats) + categoryRows(cats) : '<p class="muted">Tento měsíc zatím žádné výdaje. Přidej první tlačítkem +.</p>'}</div>`;
   },
   tx() {
     const months = [...new Set([M.today().slice(0, 7), ...state.transactions.map(t => t.date.slice(0, 7))])].sort().reverse();
     return `<h1>Transakce</h1><div class="filters">
-      <select data-f="month">${opts(months.map(m => ({ id: m, name: monthName(m) })), filter.month, 'Celá historie')}</select>
+      <select data-f="month">${opts([...new Set(months.map(m => m.slice(0, 4)))].map(y => ({ id: y, name: `rok ${y}` })).concat(months.map(m => ({ id: m, name: monthName(m) }))), filter.month, 'Celá historie')}</select>
       <select data-f="account">${opts(state.accounts, filter.account, 'Všechny účty')}</select>
       <select data-f="category">${opts(state.categories, filter.category, 'Všechny kategorie')}</select>
       <input data-f="q" type="search" placeholder="Hledat" value="${esc(filter.q)}"></div><div id="list">${txList()}</div>`;
@@ -199,9 +250,9 @@ function txForm(t, type = t?.type || 'expense') {
         ...(type === 'transfer' ? { toId: v.toId } : { categoryId: v.categoryId }),
         ...(type === 'income' && v.personId ? { personId: v.personId } : {}),
         ...(t?.planId && t.type === type ? { planId: t.planId, planMonth: t.planMonth } : {}) };
-      return saved(await commit(s => { s.transactions = s.transactions.filter(x => x.id !== item.id).concat(item); }));
+      return saved(await commit(s => { s.transactions = s.transactions.filter(x => x.id !== item.id).concat(item); M.syncMoves(s, item.id); }));
     },
-    t?.id && (async () => confirm('Smazat transakci?') ? saved(await commit(s => { s.transactions = s.transactions.filter(x => x.id !== t.id); })) : false));
+    t?.id && (async () => confirm('Smazat transakci?') ? saved(await commit(s => { s.transactions = s.transactions.filter(x => x.id !== t.id); M.syncMoves(s, t.id); })) : false));
   sheet.querySelectorAll('[data-type]').forEach(b => b.onclick = () => txForm(t, b.dataset.type));
 }
 
@@ -218,6 +269,7 @@ function accountForm(a) {
     a && (async () => {
       if (state.accounts.length === 1) return 'Aspoň jeden účet musí zůstat.';
       if ([...state.incomes, ...state.recurring].some(p => p.versions.some(v => v.accountId === a.id))) return 'Účet používá pravidelná položka.';
+      if (state.goals.some(g => g.accountId === a.id)) return 'Na účtu je spořicí cíl.';
       if (state.transactions.some(t => t.accountId === a.id || t.toId === a.id)) return 'Účet má transakce, nejdřív je smaž nebo přesuň.';
       if (!confirm('Smazat účet?')) return false;
       if (filter.account === a.id) filter.account = '';
@@ -321,6 +373,44 @@ function confirmPlan(key, planId) {
     date: M.today(), planId: p.id, planMonth: budgetMonth, ...(income ? { personId: p.personId } : {}) });
 }
 
+function goalForm(g) {
+  form(g ? 'Upravit cíl' : 'Nový cíl', `<label>Název<input name="name" maxlength="40" value="${esc(g?.name || '')}" placeholder="např. dovolená"></label>
+    <label>Cílová částka (Kč)<input name="target" inputmode="decimal" value="${g ? input(g.target) : ''}"></label>
+    ${g ? '' : '<label>Už mám naspořeno (Kč)<input name="start" inputmode="decimal" value="0"></label>'}
+    <label>Na kterém účtu peníze leží<select name="accountId">${opts(state.accounts, g?.accountId)}</select></label>
+    <label>Termín (nepovinný)<input name="deadline" type="month" value="${g?.deadline || ''}"></label>`,
+    async v => {
+      const target = M.parseAmount(v.target), start = g ? 0 : M.parseAmount(v.start || '0');
+      if (!v.name.trim()) return 'Zadej název.';
+      if (!target || target < 0) return 'Zadej cílovou částku větší než nula.';
+      if (start === null || start < 0) return 'Naspořenou částku zadej číslem.';
+      if (v.deadline && !/^\d{4}-\d{2}$/.test(v.deadline)) return 'Termín zadej jako měsíc.';
+      const item = { id: g?.id || M.uid(), name: v.name.trim(), target, deadline: v.deadline, accountId: v.accountId,
+        moves: g ? g.moves : start ? [{ amount: start, date: M.today(), accountId: v.accountId }] : [] };
+      return saved(await commit(s => { const i = s.goals.findIndex(x => x.id === item.id); if (i < 0) s.goals.push(item); else s.goals[i] = item; }));
+    },
+    g && (async () => confirm('Smazat cíl? Peníze na účtu zůstanou a budou zase volné.') ? saved(await commit(s => { s.goals = s.goals.filter(x => x.id !== g.id); })) : false));
+}
+
+// Přiřazení nebo uvolnění peněz. Volitelně s převodem, nikdy jako příjem či výdaj.
+function moveForm(g, sign) {
+  const others = state.accounts.filter(a => a.id !== g.accountId), add = sign > 0;
+  form(`${add ? 'Přidat na' : 'Vybrat z'}: ${esc(g.name)}`, `<label>Částka (Kč)<input name="amount" inputmode="decimal"></label>
+    <label>${add ? 'Odkud peníze jdou' : 'Kam peníze jdou'}<select name="other">${opts(others, '', `zůstávají na účtu ${esc(acc(g.accountId).name)}`)}</select></label>`,
+    async v => {
+      const amount = M.parseAmount(v.amount), date = M.today();
+      if (!amount || amount < 0) return 'Zadej částku větší než nula.';
+      if (!add && amount > M.goalSaved(g)) return `Na cíli je jen ${money(M.goalSaved(g))}.`;
+      const taken = state.goals.filter(x => x.accountId === g.accountId).reduce((s, x) => s + M.goalSaved(x), 0);
+      if (add && !v.other && amount > M.balance(state, g.accountId) - taken) return 'Na účtu tolik volných peněz není. Vyber, odkud je převést.';
+      const txId = v.other ? M.uid() : undefined;
+      return saved(await commit(s => {
+        if (txId) s.transactions.push({ id: txId, type: 'transfer', amount, name: g.name, date, accountId: add ? v.other : g.accountId, toId: add ? g.accountId : v.other });
+        s.goals.find(x => x.id === g.id).moves.push({ amount: sign * amount, date, accountId: g.accountId, ...(txId ? { txId } : {}) });
+      }));
+    });
+}
+
 async function backup() {
   const now = Date.now(), data = structuredClone(state); data.meta.lastBackup = now;
   const file = new File([JSON.stringify(data)], `rozpocet-zaloha-${M.today()}.json`, { type: 'application/json' });
@@ -348,6 +438,12 @@ document.addEventListener('click', e => {
   const d = b.dataset;
   if (b.id === 'fab') txForm();
   else if (d.tab) { tab = d.tab; render(); scrollTo(0, 0); }
+  else if (d.period) { period = d.period; statMonth = M.today().slice(0, 7); render(); }
+  else if (d.step) { statMonth = M.addMonths(statMonth, Number(d.step) * (period === 'year' ? 12 : 1)); render(); }
+  else if (d.goal) goalForm(state.goals.find(g => g.id === d.goal));
+  else if (d.add) moveForm(state.goals.find(g => g.id === d.add), 1);
+  else if (d.take) moveForm(state.goals.find(g => g.id === d.take), -1);
+  else if (d.act === 'goal') goalForm();
   else if (d.month) { budgetMonth = M.addMonths(budgetMonth, Number(d.month)); render(); }
   else if (d.pay) confirmPlan('recurring', d.pay);
   else if (d.got) confirmPlan('incomes', d.got);
@@ -359,7 +455,7 @@ document.addEventListener('click', e => {
   else if (d.act === 'plan') planForm('recurring');
   else if (d.tx) txForm(state.transactions.find(t => t.id === d.tx));
   else if (d.account) { Object.assign(filter, { account: d.account, category: '', month: '', q: '' }); tab = 'tx'; render(); }
-  else if (d.category) { Object.assign(filter, { category: d.category, account: '', month: M.today().slice(0, 7), q: '' }); tab = 'tx'; render(); }
+  else if (d.category) { Object.assign(filter, { category: d.category, account: '', month: tab !== 'stats' ? M.today().slice(0, 7) : period === 'month' ? statMonth : period === 'year' ? statMonth.slice(0, 4) : '', q: '' }); tab = 'tx'; render(); }
   else if (d.editAccount) accountForm(acc(d.editAccount));
   else if (d.editCategory) categoryForm(cat(d.editCategory));
   else if (d.act === 'account') accountForm();

@@ -45,3 +45,12 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
 .line{display:flex;align-items:center;gap:10px}.line .grow{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}
 .pill{background:var(--accent);color:#fff;border-radius:20px;padding:8px 14px;font-size:14px;font-weight:600}
 .months{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-weight:600}.months button{font-size:26px;padding:4px 18px}
+.top{display:flex;justify-content:space-between;align-items:center}.top button{font-size:24px;padding:4px 8px;margin-bottom:14px}
+.chart{display:flex;gap:6px;overflow-x:auto;align-items:flex-end;padding-bottom:4px}
+.col{flex:1 0 34px;text-align:center;font-size:11px;color:var(--muted)}
+.cols{height:120px;display:flex;align-items:flex-end;justify-content:center;gap:3px}
+.cols i{width:12px;border-radius:5px 5px 0 0;background:var(--good);animation:rise .7s ease both;transform-origin:bottom}
+.cols i.out{background:var(--bad)}.cols i.save{background:var(--accent);width:18px}
+@keyframes rise{from{transform:scaleY(0)}}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 2px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}td:first-child,th:first-child{text-align:left}
+.card.row{padding:16px}.card p{margin-top:8px}
