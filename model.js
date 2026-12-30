@@ -61,5 +61,51 @@ export function validate(s) {
     else if (!['expense', 'income'].includes(t.type) || cats.get(t.categoryId) !== t.type) fail();
   }
   if (!s.meta || typeof s.meta !== 'object') fail();
+  if (!s.persons.every(p => id(p.id) && str(p.name))) fail();
+  const month = v => typeof v === 'string' && /^\d{4}-(0[1-9]|1[0-2])$/.test(v);
+  const persons = new Set(s.persons.map(p => p.id));
+  const plan = (p, type) => id(p.id) && str(p.name) && month(p.start) && (p.end === null || month(p.end)) && [1, 3, 12].includes(p.freq) &&
+    Array.isArray(p.versions) && p.versions.length && p.versions.every(v => month(v.from) && int(v.amount) && v.amount > 0 && acc.has(v.accountId) && cats.get(v.categoryId) === type);
+  if (!s.incomes.every(p => plan(p, 'income') && persons.has(p.personId))) fail();
+  if (!s.recurring.every(p => plan(p, 'expense') && ['pay', 'limit'].includes(p.mode))) fail();
+  for (const t of s.transactions) {
+    if (t.planId !== undefined && !(id(t.planId) && month(t.planMonth))) fail();
+    if (t.personId !== undefined && !persons.has(t.personId)) fail();
+  }
   return s;
+}
+
+export const monthDiff = (a, b) => (b.slice(0, 4) - a.slice(0, 4)) * 12 + (b.slice(5) - a.slice(5));
+export function addMonths(m, n) {
+  const x = Number(m.slice(0, 4)) * 12 + Number(m.slice(5)) - 1 + n;
+  return `${Math.floor(x / 12)}-${String(x % 12 + 1).padStart(2, '0')}`;
+}
+export const isDue = (p, m) => m >= p.start && (!p.end || m <= p.end) && monthDiff(p.start, m) % p.freq === 0;
+// Verze platná pro daný měsíc. Změna od určitého měsíce tak nepřepíše historii.
+export const versionAt = (p, m) => p.versions.filter(v => v.from <= m).at(-1) || p.versions[0];
+
+export function budget(state, m) {
+  const list = state.transactions.filter(t => t.date.startsWith(m));
+  const fixed = new Set(state.recurring.filter(p => p.mode === 'pay').map(p => p.id));
+  const items = state.recurring.filter(p => isDue(p, m)).map(p => {
+    const v = versionAt(p, m);
+    // Pevná platba se páruje přes planId, limit sčítá nákupy v kategorii (bez pevných plateb).
+    const own = p.mode === 'pay'
+      ? state.transactions.filter(t => t.planId === p.id && t.planMonth === m)
+      : list.filter(t => t.type === 'expense' && t.categoryId === v.categoryId && !fixed.has(t.planId));
+    const spent = own.reduce((s, t) => s + t.amount, 0);
+    const paid = p.mode === 'pay' && own.length > 0;
+    return { plan: p, ...v, spent, paid, left: paid ? 0 : v.amount - spent };
+  });
+  const incomes = state.incomes.filter(p => isDue(p, m)).map(p => {
+    const own = state.transactions.filter(t => t.planId === p.id && t.planMonth === m);
+    return { plan: p, ...versionAt(p, m), got: own.reduce((s, t) => s + t.amount, 0), done: own.length > 0 };
+  });
+  const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+  return {
+    items, incomes,
+    planned: sum(items, i => i.amount), spent: sum(items, i => i.spent),
+    left: sum(items, i => Math.max(0, i.left)), over: sum(items, i => Math.max(0, -i.left)),
+    expected: sum(incomes, i => i.done ? i.got : i.amount)
+  };
 }

@@ -1,7 +1,7 @@
 import * as M from './model.js';
 import * as store from './store.js';
 
-let state, tab = 'home', shownTotal = 0;
+let state, tab = 'home', shownTotal = 0, budgetMonth = M.today().slice(0, 7);
 const filter = { month: M.today().slice(0, 7), account: '', category: '', q: '' };
 const $ = s => document.querySelector(s);
 const view = $('#view'), sheet = $('#sheet');
@@ -51,17 +51,57 @@ function donut(cats) {
   }).join('')}<text x="21" y="23">${esc(money(sum))}</text></svg>`;
 }
 
+const freqName = { 1: 'měsíčně', 3: 'čtvrtletně', 12: 'ročně' };
+const bar = (part, whole) => `<span class="bar"><i style="width:${Math.min(100, part / whole * 100)}%;background:${part > whole ? 'var(--bad)' : 'var(--accent)'}"></i></span>`;
+
+function planItem(i, m) {
+  const c = cat(i.categoryId), p = i.plan, now = M.today().slice(0, 7);
+  const info = p.mode === 'limit'
+    ? `utraceno ${money(i.spent)} · ${i.left < 0 ? `<span class="bad">překročeno o ${money(-i.left)}</span>` : `zbývá ${money(i.left)}`}`
+    : `${freqName[p.freq]} · ${i.paid ? `<span class="good">zaplaceno ${money(i.spent)}</span>` : 'čeká na zaplacení'}`;
+  return `<div class="item"><div class="line"><button class="grow" data-plan="${p.id}">${esc(c.icon)} ${esc(p.name)}<br><span class="muted">${info}</span></button>
+    <span class="num">${money(i.amount)}</span>${p.mode === 'pay' && !i.paid && m <= now ? `<button class="pill" data-pay="${p.id}">Zaplaceno</button>` : ''}</div>
+    ${p.mode === 'limit' ? bar(i.spent, i.amount) : ''}</div>`;
+}
+
+function incomeItem(i, m) {
+  const p = i.plan;
+  return `<div class="item line"><button class="grow" data-income="${p.id}">${esc(p.name)}<br><span class="muted">${p.end === p.start ? 'jednorázový' : 'pravidelný'} · ${esc(acc(i.accountId).name)}${i.done ? ' · <span class="good">přišlo</span>' : ''}</span></button>
+    <span class="num">${money(i.done ? i.got : i.amount)}</span>${!i.done && m <= M.today().slice(0, 7) ? `<button class="pill" data-got="${p.id}">Přišlo</button>` : ''}</div>`;
+}
+
 const views = {
+  budget() {
+    const m = budgetMonth, b = M.budget(state, m), next = M.addMonths(m, 1);
+    const list = state.transactions.filter(t => t.date.startsWith(m));
+    const soon = state.recurring.filter(p => p.freq > 1 && M.isDue(p, next));
+    const people = state.persons.map(person => {
+      const rows = b.incomes.filter(i => i.plan.personId === person.id);
+      const got = M.sumType(list.filter(t => t.personId === person.id), 'income');
+      return `<div class="card"><div class="line"><button class="grow" data-person="${person.id}"><b>${esc(person.name)}</b><br><span class="muted">skutečně přišlo ${money(got)}</span></button><button class="muted" data-new-income="${person.id}">+ příjem</button></div>${rows.map(i => incomeItem(i, m)).join('')}</div>`;
+    }).join('');
+    return `<h1>Rozpočet</h1><div class="months"><button data-month="-1" aria-label="Předchozí měsíc">‹</button><span>${monthName(m)}</span><button data-month="1" aria-label="Další měsíc">›</button></div>
+    <div class="card hero"><div>Z rozpočtu zbývá</div><div class="big">${money(b.left)}</div><div>plán ${money(b.planned)} · utraceno ${money(b.spent)}${b.over ? ` · překročeno o ${money(b.over)}` : ''}</div></div>
+    <div class="split"><div class="card"><div class="muted">Očekávané příjmy</div><div class="num good">${money(b.expected)}</div></div>
+    <div class="card"><div class="muted">Příjmy minus plán</div><div class="num ${b.expected < b.planned ? 'bad' : ''}">${money(b.expected - b.planned)}</div></div></div>
+    ${soon.length ? `<div class="card warn">Příští měsíc tě čeká:<br>${soon.map(p => `${esc(p.name)} – <b>${money(M.versionAt(p, next).amount)}</b>`).join('<br>')}</div>` : ''}
+    <h2>Pravidelné výdaje</h2><div class="card">${b.items.length ? b.items.map(i => planItem(i, m)).join('') : '<p class="muted">Zatím nic. Přidej třeba nájem nebo limit na potraviny.</p>'}</div>
+    <button class="btn" data-act="plan">Nový pravidelný výdaj</button>
+    <h2>Příjmy a osoby</h2>${people || '<p class="muted">Nejdřív přidej osobu, pak její příjmy.</p>'}
+    ${state.persons.length < 3 ? '<button class="btn ghost" data-act="person">Přidat osobu</button>' : ''}`;
+  },
   home() {
     const m = M.today().slice(0, 7), list = state.transactions.filter(t => t.date.startsWith(m));
     const cats = M.byCategory(state, list), last = state.meta.lastBackup;
     const overdue = state.transactions.length && (!last || Date.now() - last > 30 * 864e5);
+    const b = M.budget(state, m);
     return `<h1>Přehled</h1>
     <div class="card hero"><div>Všechny peníze</div><div class="big" id="total">${money(shownTotal)}</div></div>
     ${overdue ? `<div class="card warn">${last ? 'Poslední záloha je starší než 30 dní.' : 'Data ještě nemáš zálohovaná.'}<button class="btn" data-act="backup">Zálohovat teď</button></div>` : ''}
     <div class="muted">${monthName(m)}</div>
     <div class="split"><div class="card"><div class="muted">Příjmy</div><div class="num good">${money(M.sumType(list, 'income'))}</div></div>
     <div class="card"><div class="muted">Výdaje</div><div class="num bad">${money(M.sumType(list, 'expense'))}</div></div></div>
+    ${b.items.length ? `<button class="card row" data-tab="budget"><span class="grow">Zbývá z rozpočtu${b.over ? `<br><span class="bad">překročeno o ${money(b.over)}</span>` : ''}</span><span class="num">${money(b.left)}</span></button>` : ''}
     <h2>Účty</h2><div class="card">${accountRows()}</div>
     <h2>Výdaje podle kategorií</h2><div class="card">${cats.length ? donut(cats) + cats.map(c => `<button class="row" data-category="${c.id}"><span class="ico" style="background:${c.color}22">${esc(c.icon)}</span><span class="grow">${esc(c.name)}<span class="bar"><i style="display:block;width:${c.sum / cats[0].sum * 100}%;background:${c.color}"></i></span></span><span class="num">${money(c.sum)}</span></button>`).join('') : '<p class="muted">Tento měsíc zatím žádné výdaje. Přidej první tlačítkem +.</p>'}</div>`;
   },
@@ -141,12 +181,13 @@ function txForm(t, type = t?.type || 'expense') {
   const cats = state.categories.filter(c => c.type === type);
   const names = { expense: 'Výdaj', income: 'Příjem', transfer: 'Převod' };
   const from = t?.accountId || filter.account || state.accounts[0].id;
-  form(t ? 'Upravit' : 'Nová transakce', `<div class="seg">${Object.entries(names).map(([k, n]) => `<button type="button" data-type="${k}" class="${k === type ? 'on' : ''}">${n}</button>`).join('')}</div>
+  form(t?.id ? 'Upravit' : t ? 'Potvrzení' : 'Nová transakce', `<div class="seg">${Object.entries(names).map(([k, n]) => `<button type="button" data-type="${k}" class="${k === type ? 'on' : ''}">${n}</button>`).join('')}</div>
     <label>Částka (Kč)<input name="amount" inputmode="decimal" value="${t ? input(t.amount) : ''}" placeholder="0"></label>
     <label>Název<input name="name" maxlength="60" value="${esc(t?.name || '')}" placeholder="např. nákup"></label>
     ${type === 'transfer' ? '' : `<label>Kategorie<select name="categoryId">${opts(cats, t?.categoryId)}</select></label>`}
     <label>${type === 'transfer' ? 'Z účtu' : 'Účet'}<select name="accountId">${opts(state.accounts, from)}</select></label>
     ${type === 'transfer' ? `<label>Na účet<select name="toId">${opts(state.accounts, t?.toId || state.accounts.find(a => a.id !== from).id)}</select></label>` : ''}
+    ${type === 'income' && state.persons.length ? `<label>Osoba<select name="personId">${opts(state.persons, t?.personId, 'Nikdo konkrétní')}</select></label>` : ''}
     <label>Datum<input name="date" type="date" max="${M.today()}" value="${t?.date || M.today()}"></label>`,
     async v => {
       const amount = M.parseAmount(v.amount);
@@ -155,10 +196,12 @@ function txForm(t, type = t?.type || 'expense') {
       if (type === 'transfer' && v.accountId === v.toId) return 'Vyber dva různé účty.';
       if (type !== 'transfer' && !v.categoryId) return 'Nejdřív vytvoř kategorii.';
       const item = { id: t?.id || M.uid(), type, amount, name: v.name.trim(), date: v.date, accountId: v.accountId,
-        ...(type === 'transfer' ? { toId: v.toId } : { categoryId: v.categoryId }) };
+        ...(type === 'transfer' ? { toId: v.toId } : { categoryId: v.categoryId }),
+        ...(type === 'income' && v.personId ? { personId: v.personId } : {}),
+        ...(t?.planId && t.type === type ? { planId: t.planId, planMonth: t.planMonth } : {}) };
       return saved(await commit(s => { s.transactions = s.transactions.filter(x => x.id !== item.id).concat(item); }));
     },
-    t && (async () => confirm('Smazat transakci?') ? saved(await commit(s => { s.transactions = s.transactions.filter(x => x.id !== t.id); })) : false));
+    t?.id && (async () => confirm('Smazat transakci?') ? saved(await commit(s => { s.transactions = s.transactions.filter(x => x.id !== t.id); })) : false));
   sheet.querySelectorAll('[data-type]').forEach(b => b.onclick = () => txForm(t, b.dataset.type));
 }
 
@@ -174,6 +217,7 @@ function accountForm(a) {
     },
     a && (async () => {
       if (state.accounts.length === 1) return 'Aspoň jeden účet musí zůstat.';
+      if ([...state.incomes, ...state.recurring].some(p => p.versions.some(v => v.accountId === a.id))) return 'Účet používá pravidelná položka.';
       if (state.transactions.some(t => t.accountId === a.id || t.toId === a.id)) return 'Účet má transakce, nejdřív je smaž nebo přesuň.';
       if (!confirm('Smazat účet?')) return false;
       if (filter.account === a.id) filter.account = '';
@@ -192,11 +236,89 @@ function categoryForm(c) {
       return saved(await commit(s => { const i = s.categories.findIndex(x => x.id === item.id); if (i < 0) s.categories.push(item); else s.categories[i] = item; }));
     },
     c && (async () => {
+      if ([...state.incomes, ...state.recurring].some(p => p.versions.some(v => v.categoryId === c.id))) return 'Kategorii používá pravidelná položka.';
       if (state.transactions.some(t => t.categoryId === c.id)) return 'Kategorie má transakce, nejde smazat.';
       if (!confirm('Smazat kategorii?')) return false;
       if (filter.category === c.id) filter.category = '';
       return saved(await commit(s => { s.categories = s.categories.filter(x => x.id !== c.id); }));
     }));
+}
+
+function personForm(p) {
+  form(p ? 'Upravit osobu' : 'Nová osoba', `<label>Jméno<input name="name" maxlength="30" value="${esc(p?.name || '')}"></label>`,
+    async v => {
+      if (!v.name.trim()) return 'Zadej jméno.';
+      const item = { id: p?.id || M.uid(), name: v.name.trim() };
+      return saved(await commit(s => { const i = s.persons.findIndex(x => x.id === item.id); if (i < 0) s.persons.push(item); else s.persons[i] = item; }));
+    },
+    p && (async () => {
+      if (state.incomes.some(x => x.personId === p.id) || state.transactions.some(t => t.personId === p.id)) return 'Osoba má příjmy, nejde smazat.';
+      if (!confirm('Smazat osobu?')) return false;
+      return saved(await commit(s => { s.persons = s.persons.filter(x => x.id !== p.id); }));
+    }));
+}
+
+// Společný formulář pro pravidelný výdaj (key 'recurring') a příjem (key 'incomes').
+function planForm(key, p, personId) {
+  const income = key === 'incomes', now = M.today().slice(0, 7);
+  const cats = state.categories.filter(c => c.type === (income ? 'income' : 'expense'));
+  if (!cats.length) { toast('Nejdřív vytvoř kategorii'); return; }
+  const minFrom = p && p.start > now ? p.start : now;
+  let from = budgetMonth > minFrom ? budgetMonth : minFrom;
+  if (p?.end && from > p.end) from = p.end >= minFrom ? p.end : null;
+  if (p && !from) { toast('Tato položka už skončila, historie se nemění'); return; }
+  const v0 = p ? M.versionAt(p, from) : null;
+  const once = p && p.end === p.start;
+  const select = (name, list, sel) => `<select name="${name}">${list.map(([k, n]) => `<option value="${k}"${String(k) === String(sel) ? ' selected' : ''}>${n}</option>`).join('')}</select>`;
+  form(p ? 'Upravit' : income ? 'Nový příjem' : 'Nový pravidelný výdaj',
+    `<label>Název<input name="name" maxlength="40" value="${esc(p?.name || '')}" placeholder="${income ? 'např. výplata' : 'např. nájem'}"></label>
+    <label>Částka (Kč)<input name="amount" inputmode="decimal" value="${v0 ? input(v0.amount) : ''}"></label>
+    ${income ? `<label>Osoba<select name="personId">${opts(state.persons, p?.personId || personId)}</select></label>` : ''}
+    <label>Kategorie<select name="categoryId">${opts(cats, v0?.categoryId)}</select></label>
+    <label>${income ? 'Na účet' : 'Z účtu'}<select name="accountId">${opts(state.accounts, v0?.accountId)}</select></label>
+    ${p ? '' : income ? `<label>Druh${select('once', [['', 'pravidelný (každý měsíc)'], ['1', 'jednorázový']], '')}</label>`
+      : `<label>Jak se platí${select('mode', [['pay', 'pevná platba (nájem, internet)'], ['limit', 'měsíční limit (potraviny)']], 'pay')}</label>
+         <label>Jak často (u pevné platby)${select('freq', [[1, 'měsíčně'], [3, 'čtvrtletně'], [12, 'ročně']], 1)}</label>`}
+    ${once ? '' : `<label>${p ? 'Změna platí od' : income ? 'Měsíc (první)' : 'První měsíc platby'}<input name="from" type="month" min="${minFrom}" value="${from}"></label>`}`,
+    async v => {
+      const amount = M.parseAmount(v.amount), since = once ? p.start : v.from;
+      if (!v.name.trim()) return 'Zadej název.';
+      if (!amount || amount < 0) return 'Zadej částku větší než nula.';
+      if (!/^\d{4}-\d{2}$/.test(since) || (!once && since < minFrom)) return 'Vyber tento nebo pozdější měsíc.';
+      if (p?.end && since > p.end) return 'Položka v tom měsíci už neplatí.';
+      if (income && !v.personId) return 'Vyber osobu.';
+      const mode = p?.mode || v.mode, freq = p?.freq || (mode === 'limit' ? 1 : Number(v.freq || 1));
+      if (income) {
+        const active = state.incomes.filter(x => x.id !== p?.id && x.personId === v.personId && (!x.end || x.end >= since));
+        if (active.length >= 3) return 'Osoba už má 3 příjmy.';
+      }
+      if (mode === 'limit' && state.recurring.some(x => x.id !== p?.id && x.mode === 'limit' && (!x.end || x.end >= since) && x.versions.some(y => y.categoryId === v.categoryId)))
+        return 'Tahle kategorie už limit má.';
+      const version = { from: since, amount, categoryId: v.categoryId, accountId: v.accountId };
+      const item = { id: p?.id || M.uid(), name: v.name.trim(), freq, start: p?.start || since,
+        end: p ? p.end : v.once ? since : null,
+        versions: (p ? p.versions.filter(y => y.from < since) : []).concat(version),
+        ...(income ? { personId: v.personId } : { mode }) };
+      return saved(await commit(s => { const i = s[key].findIndex(x => x.id === item.id); if (i < 0) s[key].push(item); else s[key][i] = item; }));
+    },
+    p && (async () => {
+      const m = from;
+      if (!confirm(`Ukončit od měsíce ${monthName(m)}? Historie zůstane.`)) return false;
+      // Už potvrzený měsíc v rozpočtu zůstává.
+      const last = state.transactions.some(t => t.planId === p.id && t.planMonth === m) ? m : M.addMonths(m, -1);
+      return saved(await commit(s => {
+        if (last >= p.start) { s[key].find(x => x.id === p.id).end = last; return; }
+        s[key] = s[key].filter(x => x.id !== p.id);
+        s.transactions.forEach(t => { if (t.planId === p.id) { delete t.planId; delete t.planMonth; } });
+      }));
+    }));
+  if (p) sheet.querySelector('[data-del]').textContent = 'Ukončit';
+}
+
+function confirmPlan(key, planId) {
+  const p = state[key].find(x => x.id === planId), v = M.versionAt(p, budgetMonth), income = key === 'incomes';
+  txForm({ type: income ? 'income' : 'expense', amount: v.amount, name: p.name, categoryId: v.categoryId, accountId: v.accountId,
+    date: M.today(), planId: p.id, planMonth: budgetMonth, ...(income ? { personId: p.personId } : {}) });
 }
 
 async function backup() {
@@ -226,6 +348,15 @@ document.addEventListener('click', e => {
   const d = b.dataset;
   if (b.id === 'fab') txForm();
   else if (d.tab) { tab = d.tab; render(); scrollTo(0, 0); }
+  else if (d.month) { budgetMonth = M.addMonths(budgetMonth, Number(d.month)); render(); }
+  else if (d.pay) confirmPlan('recurring', d.pay);
+  else if (d.got) confirmPlan('incomes', d.got);
+  else if (d.plan) planForm('recurring', state.recurring.find(p => p.id === d.plan));
+  else if (d.income) planForm('incomes', state.incomes.find(p => p.id === d.income));
+  else if (d.newIncome) planForm('incomes', null, d.newIncome);
+  else if (d.person) personForm(state.persons.find(p => p.id === d.person));
+  else if (d.act === 'person') personForm();
+  else if (d.act === 'plan') planForm('recurring');
   else if (d.tx) txForm(state.transactions.find(t => t.id === d.tx));
   else if (d.account) { Object.assign(filter, { account: d.account, category: '', month: '', q: '' }); tab = 'tx'; render(); }
   else if (d.category) { Object.assign(filter, { category: d.category, account: '', month: M.today().slice(0, 7), q: '' }); tab = 'tx'; render(); }

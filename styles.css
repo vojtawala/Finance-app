@@ -15,7 +15,7 @@ button{cursor:pointer;border:0;background:none;transition:transform .12s}button:
 .row{display:flex;align-items:center;gap:12px;width:100%;text-align:left;padding:11px 0;border-bottom:1px solid var(--line)}
 .row:last-child{border:0}.row .grow{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
 .ico{width:40px;height:40px;border-radius:13px;display:grid;place-items:center;font-size:19px;flex:none}
-.bar{height:6px;border-radius:6px;background:var(--line);margin-top:6px;overflow:hidden}
+.bar{display:block;height:6px;border-radius:6px;background:var(--line);margin-top:6px;overflow:hidden}
 .bar i{display:block;height:100%;border-radius:6px;animation:grow .7s ease both;transform-origin:left}
 .donut{display:block;margin:0 auto 8px;width:180px}.donut circle{animation:fade .8s ease both}
 .donut text{fill:var(--text);font-size:5px;font-weight:700;text-anchor:middle}
@@ -41,3 +41,7 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
 @keyframes grow{from{transform:scaleX(0)}}
 @keyframes fade{from{opacity:0}}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+.item{padding:12px 0;border-bottom:1px solid var(--line)}.item:last-child{border:0}
+.line{display:flex;align-items:center;gap:10px}.line .grow{flex:1;min-width:0;text-align:left;overflow:hidden;text-overflow:ellipsis}
+.pill{background:var(--accent);color:#fff;border-radius:20px;padding:8px 14px;font-size:14px;font-weight:600}
+.months{display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;font-weight:600}.months button{font-size:26px;padding:4px 18px}
