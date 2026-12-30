@@ -60,8 +60,9 @@ function planItem(i, m) {
   const info = p.mode === 'limit'
     ? `utraceno ${money(i.spent)} · ${i.left < 0 ? `<span class="bad">překročeno o ${money(-i.left)}</span>` : `zbývá ${money(i.left)}`}`
     : `${freqName[p.freq]} · ${i.paid ? `<span class="good">zaplaceno ${money(i.spent)}</span>` : 'čeká na zaplacení'}`;
-  return `<div class="item"><div class="line"><button class="grow" data-plan="${p.id}">${esc(c.icon)} ${esc(p.name)}<br><span class="muted">${info}</span></button>
-    <span class="num">${money(i.amount)}</span>${p.mode === 'pay' && !i.paid && m <= now ? `<button class="pill" data-pay="${p.id}">Zaplaceno</button>` : ''}</div>
+  const mark = p.mode === 'pay' ? `<button class="check ${i.paid ? 'on' : ''}" data-pay="${p.id}" ${!i.paid && m > now ? 'disabled' : ''} aria-label="${i.paid ? 'Zaplaceno' : 'Nezaplaceno'}">${i.paid ? '✓' : '✕'}</button>` : '';
+  return `<div class="item"><div class="line">${mark}<button class="grow" data-plan="${p.id}">${esc(c.icon)} ${esc(p.name)}<br><span class="muted">${info}</span></button>
+    <span class="num">${money(i.amount)}</span></div>
     ${p.mode === 'limit' ? bar(i.spent, i.amount) : ''}</div>`;
 }
 
@@ -136,7 +137,7 @@ const views = {
     <div class="split"><div class="card"><div class="muted">Očekávané příjmy</div><div class="num good">${money(b.expected)}</div></div>
     <div class="card"><div class="muted">Příjmy minus plán</div><div class="num ${b.expected < b.planned ? 'bad' : ''}">${money(b.expected - b.planned)}</div></div></div>
     ${soon.length ? `<div class="card warn">Příští měsíc tě čeká:<br>${soon.map(p => `${esc(p.name)} – <b>${money(M.versionAt(p, next).amount)}</b>`).join('<br>')}</div>` : ''}
-    <h2>Pravidelné výdaje</h2><div class="card">${b.items.length ? b.items.map(i => planItem(i, m)).join('') : '<p class="muted">Zatím nic. Přidej třeba nájem nebo limit na potraviny.</p>'}</div>
+    <h2>Pravidelné výdaje</h2>${b.items.some(i => i.plan.mode === 'pay') ? `<p class="muted">Zaplaceno ${b.items.filter(i => i.paid).length} z ${b.items.filter(i => i.plan.mode === 'pay').length} pevných plateb</p>` : ''}<div class="card">${b.items.length ? b.items.map(i => planItem(i, m)).join('') : '<p class="muted">Zatím nic. Přidej třeba nájem nebo limit na potraviny.</p>'}</div>
     <button class="btn" data-act="plan">Nový pravidelný výdaj</button>
     <h2>Příjmy a osoby</h2>${people || '<p class="muted">Nejdřív přidej osobu, pak její příjmy.</p>'}
     ${state.persons.length < 3 ? '<button class="btn ghost" data-act="person">Přidat osobu</button>' : ''}`;
@@ -411,6 +412,23 @@ function moveForm(g, sign) {
     });
 }
 
+// Přepínač ✕ / ✓: zaplacení vytvoří transakci, zrušení ji smaže.
+async function togglePaid(planId) {
+  const m = budgetMonth, p = state.recurring.find(x => x.id === planId), v = M.versionAt(p, m);
+  const linked = t => t.planId === planId && t.planMonth === m;
+  const paid = state.transactions.filter(linked);
+  if (paid.length) {
+    if (!confirm(`Označit „${p.name}“ jako nezaplacené? Platba se smaže a peníze se vrátí na účet.`)) return;
+    await commit(s => { s.transactions = s.transactions.filter(t => !linked(t)); });
+    return;
+  }
+  if (!confirm(`Zaplaceno „${p.name}“ ${money(v.amount)} z účtu ${acc(v.accountId).name}?`)) return;
+  const [y, mo] = m.split('-').map(Number);
+  const date = m === M.today().slice(0, 7) ? M.today() : `${m}-${new Date(y, mo, 0).getDate()}`;
+  if (await commit(s => { s.transactions.push({ id: M.uid(), type: 'expense', amount: v.amount, name: p.name, date,
+    categoryId: v.categoryId, accountId: v.accountId, planId, planMonth: m }); })) toast('Zaplaceno ✓');
+}
+
 async function backup() {
   const now = Date.now(), data = structuredClone(state); data.meta.lastBackup = now;
   const file = new File([JSON.stringify(data)], `rozpocet-zaloha-${M.today()}.json`, { type: 'application/json' });
@@ -445,7 +463,7 @@ document.addEventListener('click', e => {
   else if (d.take) moveForm(state.goals.find(g => g.id === d.take), -1);
   else if (d.act === 'goal') goalForm();
   else if (d.month) { budgetMonth = M.addMonths(budgetMonth, Number(d.month)); render(); }
-  else if (d.pay) confirmPlan('recurring', d.pay);
+  else if (d.pay) togglePaid(d.pay);
   else if (d.got) confirmPlan('incomes', d.got);
   else if (d.plan) planForm('recurring', state.recurring.find(p => p.id === d.plan));
   else if (d.income) planForm('incomes', state.incomes.find(p => p.id === d.income));
