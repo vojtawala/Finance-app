@@ -59,3 +59,4 @@ table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 2px;t
 .wallet{min-height:112px;border-radius:20px;padding:16px;color:#fff;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-width:0;overflow-wrap:anywhere;animation:in .35s ease both}
 .wallet b{font-size:21px;font-variant-numeric:tabular-nums}.wallet:last-child:nth-child(odd){grid-column:1/-1}
 .w0{background:linear-gradient(135deg,#6356e5,#a256d8)}.w1{background:linear-gradient(135deg,#0c8a62,#12a5a5)}.w2{background:linear-gradient(135deg,#c2416b,#e0703a)}.w3{background:linear-gradient(135deg,#2b62c4,#2b8fd6)}
+.back{color:var(--accent);padding:4px 0;margin-bottom:6px}.swatches{display:flex;flex-wrap:wrap;gap:10px;margin-top:6px}.swatches input{width:40px;height:40px;padding:0;border-radius:50%;border:3px solid var(--card);flex:none}.swatches input:checked{box-shadow:0 0 0 3px var(--text)}

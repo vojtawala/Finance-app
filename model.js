@@ -4,7 +4,15 @@ export const today = () => { const d = new Date(); return new Date(d - d.getTime
 
 // Kategorie přidané v aktualizaci. Doplní se jednou, takže smazané se nevrací.
 export function upgrade(s) {
-  if (s.meta.cats2) return false;
+  let changed = false;
+  // Plánované příjmy byly zrušeny. Potvrzené transakce zůstávají, jen ztratí vazbu na plán.
+  if (s.incomes.length) {
+    const old = new Set(s.incomes.map(p => p.id));
+    for (const t of s.transactions) if (old.has(t.planId)) { delete t.planId; delete t.planMonth; }
+    s.incomes = [];
+    changed = true;
+  }
+  if (s.meta.cats2) return changed;
   for (const [name, icon, color] of [['Investice', '📈', '#2b8fd6'], ['Kapesné', '👛', '#d6569f'], ['Tarify', '📱', '#12a5a5'], ['Internet', '🌐', '#4a72e0'], ['Pojištění', '🛡️', '#8a6d3b']])
     if (!s.categories.some(c => c.type === 'expense' && c.name.trim().toLocaleLowerCase('cs') === name.toLocaleLowerCase('cs')))
       s.categories.push({ id: uid(), name, type: 'expense', icon, color });
@@ -66,6 +74,7 @@ export function validate(s) {
   const int = v => Number.isSafeInteger(v);
   if (!s.accounts.length || !s.accounts.every(a => id(a.id) && str(a.name) && int(a.initial))) fail();
   if (!s.categories.every(c => id(c.id) && str(c.name) && str(c.icon) && /^#[0-9a-f]{6}$/i.test(c.color) && ['expense', 'income'].includes(c.type))) fail();
+  if (!s.accounts.every(a => a.color === undefined || /^#[0-9a-f]{6}$/i.test(a.color))) fail();
   const acc = new Set(s.accounts.map(a => a.id)), cats = new Map(s.categories.map(c => [c.id, c.type]));
   for (const t of s.transactions) {
     if (!id(t.id) || !int(t.amount) || t.amount <= 0 || !str(t.name) || !/^\d{4}-\d{2}-\d{2}$/.test(t.date) || !acc.has(t.accountId)) fail();
@@ -111,22 +120,16 @@ export function budget(state, m) {
     const paid = p.mode === 'pay' && own.length > 0;
     return { plan: p, ...v, spent, paid, left: paid ? 0 : v.amount - spent };
   });
-  const incomes = state.incomes.filter(p => isDue(p, m)).map(p => {
-    const own = state.transactions.filter(t => t.planId === p.id && t.planMonth === m);
-    return { plan: p, ...versionAt(p, m), got: own.reduce((s, t) => s + t.amount, 0), done: own.length > 0 };
-  });
   const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
   // Výsledek měsíce = příjmy − (pravidelné výdaje + ostatní výdaje). Potvrzení platby ho nemění.
   const limited = new Set(items.filter(i => i.plan.mode === 'limit').map(i => i.categoryId));
   const regular = sum(items, i => i.plan.mode === 'limit' ? Math.max(i.amount, i.spent) : i.paid ? i.spent : i.amount);
   const extra = sum(list.filter(t => t.type === 'expense' && !fixed.has(t.planId) && !limited.has(t.categoryId)), t => t.amount);
-  const planIds = new Set(state.incomes.map(p => p.id));
-  const income = sum(incomes, i => i.done ? i.got : i.amount) + sum(list.filter(t => t.type === 'income' && !planIds.has(t.planId)), t => t.amount);
+  const income = sumType(list, 'income');
   return {
-    items, incomes, regular, extra, income, result: income - regular - extra,
+    items, regular, extra, income, result: income - regular - extra,
     planned: sum(items, i => i.amount), spent: sum(items, i => i.spent),
-    left: sum(items, i => Math.max(0, i.left)), over: sum(items, i => Math.max(0, -i.left)),
-    expected: sum(incomes, i => i.done ? i.got : i.amount)
+    left: sum(items, i => Math.max(0, i.left)), over: sum(items, i => Math.max(0, -i.left))
   };
 }
 
