@@ -55,3 +55,7 @@ dialog header{display:flex;justify-content:space-between;align-items:center;marg
 table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:8px 2px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}td:first-child,th:first-child{text-align:left}
 .card.row{padding:16px}.card p{margin-top:8px}
 .check{width:38px;height:38px;flex:none;border-radius:50%;border:2px solid var(--bad);color:var(--bad);font-weight:700}.check.on{background:var(--good);border-color:var(--good);color:#fff;animation:pop .35s ease}.check:disabled{opacity:.3}@keyframes pop{50%{transform:scale(1.2)}}
+.wallets{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.wallet{min-height:112px;border-radius:20px;padding:16px;color:#fff;text-align:left;display:flex;flex-direction:column;justify-content:space-between;gap:10px;min-width:0;overflow-wrap:anywhere;animation:in .35s ease both}
+.wallet b{font-size:21px;font-variant-numeric:tabular-nums}.wallet:last-child:nth-child(odd){grid-column:1/-1}
+.w0{background:linear-gradient(135deg,#6356e5,#a256d8)}.w1{background:linear-gradient(135deg,#0c8a62,#12a5a5)}.w2{background:linear-gradient(135deg,#c2416b,#e0703a)}.w3{background:linear-gradient(135deg,#2b62c4,#2b8fd6)}

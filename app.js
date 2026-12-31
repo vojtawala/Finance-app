@@ -1,7 +1,7 @@
 import * as M from './model.js';
 import * as store from './store.js';
 
-let state, tab = 'home', shownTotal = 0, budgetMonth = M.today().slice(0, 7);
+let state, tab = 'home', budgetMonth = M.today().slice(0, 7);
 let period = 'month', statMonth = M.today().slice(0, 7);
 const filter = { month: M.today().slice(0, 7), account: '', category: '', q: '' };
 const $ = s => document.querySelector(s);
@@ -133,14 +133,12 @@ const views = {
       return `<div class="card"><div class="line"><button class="grow" data-person="${person.id}"><b>${esc(person.name)}</b><br><span class="muted">skutečně přišlo ${money(got)}</span></button><button class="muted" data-new-income="${person.id}">+ příjem</button></div>${rows.map(i => incomeItem(i, m)).join('')}</div>`;
     }).join('');
     return `<h1>Rozpočet</h1><div class="months"><button data-month="-1" aria-label="Předchozí měsíc">‹</button><span>${monthName(m)}</span><button data-month="1" aria-label="Další měsíc">›</button></div>
-    <div class="card hero"><div>Z rozpočtu zbývá</div><div class="big">${money(b.left)}</div><div>plán ${money(b.planned)} · utraceno ${money(b.spent)}${b.over ? ` · překročeno o ${money(b.over)}` : ''}</div></div>
-    <div class="split"><div class="card"><div class="muted">Očekávané příjmy</div><div class="num good">${money(b.expected)}</div></div>
-    <div class="card"><div class="muted">Příjmy minus plán</div><div class="num ${b.expected < b.planned ? 'bad' : ''}">${money(b.expected - b.planned)}</div></div></div>
+    <div class="card hero"><div>Z rozpočtu zbývá</div><div class="big">${money(b.result)}</div><div>příjmy ${money(b.income)}<br>pravidelné výdaje ${money(b.regular)}<br>ostatní výdaje ${money(b.extra)}</div></div>
     ${soon.length ? `<div class="card warn">Příští měsíc tě čeká:<br>${soon.map(p => `${esc(p.name)} – <b>${money(M.versionAt(p, next).amount)}</b>`).join('<br>')}</div>` : ''}
-    <h2>Pravidelné výdaje</h2>${b.items.some(i => i.plan.mode === 'pay') ? `<p class="muted">Zaplaceno ${b.items.filter(i => i.paid).length} z ${b.items.filter(i => i.plan.mode === 'pay').length} pevných plateb</p>` : ''}<div class="card">${b.items.length ? b.items.map(i => planItem(i, m)).join('') : '<p class="muted">Zatím nic. Přidej třeba nájem nebo limit na potraviny.</p>'}</div>
-    <button class="btn" data-act="plan">Nový pravidelný výdaj</button>
     <h2>Příjmy a osoby</h2>${people || '<p class="muted">Nejdřív přidej osobu, pak její příjmy.</p>'}
-    ${state.persons.length < 3 ? '<button class="btn ghost" data-act="person">Přidat osobu</button>' : ''}`;
+    ${state.persons.length < 3 ? '<button class="btn ghost" data-act="person">Přidat osobu</button>' : ''}
+    <h2>Pravidelné výdaje</h2>${b.items.some(i => i.plan.mode === 'pay') ? `<p class="muted">Zaplaceno ${b.items.filter(i => i.paid).length} z ${b.items.filter(i => i.plan.mode === 'pay').length} pevných plateb</p>` : ''}<div class="card">${b.items.length ? b.items.map(i => planItem(i, m)).join('') : '<p class="muted">Zatím nic. Přidej třeba nájem nebo limit na potraviny.</p>'}</div>
+    <button class="btn" data-act="plan">Nový pravidelný výdaj</button>`;
   },
   home() {
     const m = M.today().slice(0, 7), list = state.transactions.filter(t => t.date.startsWith(m));
@@ -148,13 +146,13 @@ const views = {
     const overdue = state.transactions.length && (!last || Date.now() - last > 30 * 864e5);
     const b = M.budget(state, m);
     return `<div class="top"><h1>Přehled</h1><button data-tab="settings" aria-label="Nastavení">⚙</button></div>
-    <div class="card hero"><div>Všechny peníze</div><div class="big" id="total">${money(shownTotal)}</div>${state.goals.length ? `<div>volné ${money(M.total(state) - M.reserved(state))} · na cílech ${money(M.reserved(state))}</div>` : ''}</div>
+    <div class="wallets">${state.accounts.map((a, i) => { const v = M.balance(state, a.id); return `<button class="wallet w${i % 4}" data-account="${a.id}"><span>${esc(a.name)}</span><b>${money(v)}</b></button>`; }).join('')}</div>
     ${overdue ? `<div class="card warn">${last ? 'Poslední záloha je starší než 30 dní.' : 'Data ještě nemáš zálohovaná.'}<button class="btn" data-act="backup">Zálohovat teď</button></div>` : ''}
     <div class="muted">${monthName(m)}</div>
     <div class="split"><div class="card"><div class="muted">Příjmy</div><div class="num good">${money(M.sumType(list, 'income'))}</div></div>
     <div class="card"><div class="muted">Výdaje</div><div class="num bad">${money(M.sumType(list, 'expense'))}</div></div></div>
-    ${b.items.length ? `<button class="card row" data-tab="budget"><span class="grow">Zbývá z rozpočtu${b.over ? `<br><span class="bad">překročeno o ${money(b.over)}</span>` : ''}</span><span class="num">${money(b.left)}</span></button>` : ''}
-    <h2>Účty</h2><div class="card">${accountRows()}</div>
+    <button class="card row" data-tab="budget"><span class="grow">Z rozpočtu zbývá</span><span class="num ${b.result < 0 ? 'bad' : 'good'}">${money(b.result)}</span></button>
+    ${state.goals.length ? `<button class="card row" data-tab="goals"><span class="grow">Odloženo na cíle</span><span class="num">${money(M.reserved(state))}</span></button>` : ''}
     <h2>Výdaje podle kategorií</h2><div class="card">${cats.length ? donut(cats) + categoryRows(cats) : '<p class="muted">Tento měsíc zatím žádné výdaje. Přidej první tlačítkem +.</p>'}</div>`;
   },
   tx() {
@@ -192,19 +190,6 @@ function txList() {
 function render() {
   view.innerHTML = views[tab]();
   document.querySelectorAll('#tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === tab));
-  if (tab === 'home') animateTotal();
-}
-
-function animateTotal() {
-  const from = shownTotal, to = M.total(state), start = performance.now();
-  const step = now => {
-    const el = $('#total'); if (!el) return;
-    const p = Math.min(1, (now - start) / 600);
-    shownTotal = p === 1 ? to : Math.round((from + (to - from) * (1 - (1 - p) ** 3)) / 100) * 100;
-    el.textContent = money(shownTotal);
-    if (p < 1) requestAnimationFrame(step);
-  };
-  requestAnimationFrame(step);
 }
 
 // Obecný formulář ve spodním panelu.
@@ -447,6 +432,7 @@ async function restore(file) {
   try { data = M.validate(JSON.parse(await file.text())); }
   catch { alert('Soubor není platná záloha této aplikace. Data zůstala beze změny.'); return; }
   if (!confirm(`Obnovit zálohu (${data.transactions.length} transakcí)? Současná data se přepíšou.`)) return;
+  M.upgrade(data);
   try { await store.save(data); } catch { toast('Obnovení se nezdařilo'); return; }
   state = data; Object.assign(filter, { account: '', category: '', q: '', month: '' }); render(); toast('Obnoveno');
 }
@@ -489,7 +475,7 @@ view.addEventListener('change', e => { if (e.target.id === 'restore' && e.target
 
 try {
   state = await store.load();
-  if (state) M.validate(state);
+  if (state) { M.validate(state); if (M.upgrade(state)) await store.save(state); }
   else { state = M.emptyState(); await store.save(state); }
   render();
   navigator.storage?.persist?.();

@@ -2,9 +2,19 @@
 export const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 export const today = () => { const d = new Date(); return new Date(d - d.getTimezoneOffset() * 6e4).toISOString().slice(0, 10); };
 
+// Kategorie přidané v aktualizaci. Doplní se jednou, takže smazané se nevrací.
+export function upgrade(s) {
+  if (s.meta.cats2) return false;
+  for (const [name, icon, color] of [['Investice', '📈', '#2b8fd6'], ['Kapesné', '👛', '#d6569f'], ['Tarify', '📱', '#12a5a5'], ['Internet', '🌐', '#4a72e0'], ['Pojištění', '🛡️', '#8a6d3b']])
+    if (!s.categories.some(c => c.type === 'expense' && c.name.trim().toLocaleLowerCase('cs') === name.toLocaleLowerCase('cs')))
+      s.categories.push({ id: uid(), name, type: 'expense', icon, color });
+  s.meta.cats2 = true;
+  return true;
+}
+
 export function emptyState() {
   const cat = (name, type, icon, color) => ({ id: uid(), name, type, icon, color });
-  return {
+  const state = {
     app: 'rozpocet', version: 1,
     accounts: [{ id: uid(), name: 'Běžný účet', initial: 0 }],
     categories: [
@@ -18,6 +28,8 @@ export function emptyState() {
     persons: [], incomes: [], recurring: [], goals: [],
     meta: { lastBackup: null }
   };
+  upgrade(state);
+  return state;
 }
 
 export function balance(state, accountId) {
@@ -104,8 +116,14 @@ export function budget(state, m) {
     return { plan: p, ...versionAt(p, m), got: own.reduce((s, t) => s + t.amount, 0), done: own.length > 0 };
   });
   const sum = (a, f) => a.reduce((s, x) => s + f(x), 0);
+  // Výsledek měsíce = příjmy − (pravidelné výdaje + ostatní výdaje). Potvrzení platby ho nemění.
+  const limited = new Set(items.filter(i => i.plan.mode === 'limit').map(i => i.categoryId));
+  const regular = sum(items, i => i.plan.mode === 'limit' ? Math.max(i.amount, i.spent) : i.paid ? i.spent : i.amount);
+  const extra = sum(list.filter(t => t.type === 'expense' && !fixed.has(t.planId) && !limited.has(t.categoryId)), t => t.amount);
+  const planIds = new Set(state.incomes.map(p => p.id));
+  const income = sum(incomes, i => i.done ? i.got : i.amount) + sum(list.filter(t => t.type === 'income' && !planIds.has(t.planId)), t => t.amount);
   return {
-    items, incomes,
+    items, incomes, regular, extra, income, result: income - regular - extra,
     planned: sum(items, i => i.amount), spent: sum(items, i => i.spent),
     left: sum(items, i => Math.max(0, i.left)), over: sum(items, i => Math.max(0, -i.left)),
     expected: sum(incomes, i => i.done ? i.got : i.amount)

@@ -1,5 +1,5 @@
 // Funguje i bez internetu: nejdřív zkusí síť, jinak použije uloženou kopii.
-const CACHE = 'rozpocet-v4';
+const CACHE = 'rozpocet-v5';
 const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'model.js', 'store.js', 'manifest.webmanifest', 'icon-180.png', 'icon-512.png'];
 self.addEventListener('install', e => e.waitUntil(caches.open(CACHE).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(self.clients.claim()));
